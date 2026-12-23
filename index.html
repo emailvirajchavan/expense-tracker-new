@@ -188,66 +188,148 @@
               </div>
             </div>
 
-            <!-- Recent Expenses -->
-            <div class="app-card overflow-hidden">
-              <div class="card-section-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
-                <div>
-                  <h2 class="section-title mb-1">Recent Expenses</h2>
-                  <p class="section-subtitle mb-0" id="recent-expenses-caption">
-                    Showing the latest 5 added entries
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  class="btn btn-outline-primary app-btn-outline text-nowrap align-self-start align-self-sm-center"
-                  data-nav-target="all"
-                  id="view-all-expenses-btn"
+            <!-- Analytics Pie Chart & Recent Expenses -->
+            <div class="row g-4 align-items-stretch">
+              <div class="col-12 col-lg-5">
+                <section
+                  class="app-card chart-card h-100 d-flex flex-column"
+                  aria-labelledby="category-chart-heading"
                 >
-                  View All Expenses
-                </button>
+                  <div class="card-section-header">
+                    <h2 id="category-chart-heading" class="section-title mb-1">
+                      Spending by Category
+                    </h2>
+                    <p class="section-subtitle mb-0" id="category-chart-caption">
+                      Percentage share of total expenses
+                    </p>
+                  </div>
+
+                  <!-- Populated Pie Chart & Legend -->
+                  <div id="category-chart-content" class="chart-card-body flex-grow-1 d-none">
+                    <div class="d-flex flex-column h-100">
+                      <div class="pie-chart-stage mx-auto mb-4">
+                        <svg
+                          id="category-pie-chart"
+                          class="pie-chart-svg"
+                          viewBox="0 0 240 240"
+                          role="img"
+                          aria-label="Pie chart showing expense distribution by category"
+                        ></svg>
+                        <div
+                          id="pie-chart-tooltip"
+                          class="pie-chart-tooltip d-none"
+                          role="status"
+                          aria-live="polite"
+                        ></div>
+                      </div>
+
+                      <ul
+                        id="category-chart-legend"
+                        class="list-unstyled mb-0 chart-legend mt-auto"
+                        aria-label="Expense categories legend"
+                      ></ul>
+                    </div>
+                  </div>
+
+                  <!-- Empty State -->
+                  <div
+                    id="category-chart-empty"
+                    class="empty-state chart-empty-state text-center flex-grow-1"
+                  >
+                    <div class="d-flex flex-column justify-content-center h-100">
+                      <div class="empty-state-icon mx-auto mb-3" aria-hidden="true">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                          <path
+                            d="M12 3.5V12H20.5C20.5 16.694 16.694 20.5 12 20.5C7.306 20.5 3.5 16.694 3.5 12C3.5 7.306 7.306 3.5 12 3.5Z"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                            stroke-linejoin="round"
+                          />
+                          <path
+                            d="M14.75 3.8C17.45 4.46 19.54 6.55 20.2 9.25H14.75V3.8Z"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                            stroke-linejoin="round"
+                          />
+                        </svg>
+                      </div>
+                      <h3 class="empty-state-title mb-2">No spending data yet</h3>
+                      <p class="empty-state-text mx-auto mb-0">
+                        Add an expense to visualize how your spending breaks down across
+                        categories.
+                      </p>
+                    </div>
+                  </div>
+                </section>
               </div>
 
-              <!-- Populated List -->
-              <ul
-                id="recent-expenses-list"
-                class="list-unstyled mb-0 recent-list d-none"
-                aria-label="Recent expenses"
-              ></ul>
+              <div class="col-12 col-lg-7">
+                <!-- Recent Expenses -->
+                <div class="app-card overflow-hidden h-100 d-flex flex-column">
+                  <div class="card-section-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+                    <div>
+                      <h2 class="section-title mb-1">Recent Expenses</h2>
+                      <p class="section-subtitle mb-0" id="recent-expenses-caption">
+                        Showing the latest 5 added entries
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-outline-primary app-btn-outline text-nowrap align-self-start align-self-sm-center"
+                      data-nav-target="all"
+                      id="view-all-expenses-btn"
+                    >
+                      View All Expenses
+                    </button>
+                  </div>
 
-              <!-- Empty State -->
-              <div id="recent-empty-state" class="empty-state text-center">
-                <div class="empty-state-icon mx-auto mb-3" aria-hidden="true">
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
-                    <path
-                      d="M4 7.5C4 6.12 5.12 5 6.5 5H17.5C18.88 5 20 6.12 20 7.5V16.5C20 17.88 18.88 19 17.5 19H6.5C5.12 19 4 17.88 4 16.5V7.5Z"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                    />
-                    <path
-                      d="M4 9.5H20"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                    />
-                    <path
-                      d="M8 14H12"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linecap="round"
-                    />
-                  </svg>
+                  <!-- Populated List -->
+                  <ul
+                    id="recent-expenses-list"
+                    class="list-unstyled mb-0 recent-list d-none"
+                    aria-label="Recent expenses"
+                  ></ul>
+
+                  <!-- Empty State -->
+                  <div id="recent-empty-state" class="empty-state text-center flex-grow-1">
+                    <div class="d-flex flex-column justify-content-center h-100">
+                      <div class="empty-state-icon mx-auto mb-3" aria-hidden="true">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                          <path
+                            d="M4 7.5C4 6.12 5.12 5 6.5 5H17.5C18.88 5 20 6.12 20 7.5V16.5C20 17.88 18.88 19 17.5 19H6.5C5.12 19 4 17.88 4 16.5V7.5Z"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                          />
+                          <path
+                            d="M4 9.5H20"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                          />
+                          <path
+                            d="M8 14H12"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                            stroke-linecap="round"
+                          />
+                        </svg>
+                      </div>
+                      <h3 class="empty-state-title mb-2">No expenses yet</h3>
+                      <p class="empty-state-text mx-auto mb-4">
+                        Start tracking your daily spending by adding your first expense.
+                        Everything is saved automatically in this browser.
+                      </p>
+                      <div>
+                        <button
+                          type="button"
+                          class="btn btn-primary app-btn-primary text-nowrap"
+                          data-nav-target="add"
+                        >
+                          Add First Expense
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <h3 class="empty-state-title mb-2">No expenses yet</h3>
-                <p class="empty-state-text mx-auto mb-4">
-                  Start tracking your daily spending by adding your first expense.
-                  Everything is saved automatically in this browser.
-                </p>
-                <button
-                  type="button"
-                  class="btn btn-primary app-btn-primary text-nowrap"
-                  data-nav-target="add"
-                >
-                  Add First Expense
-                </button>
               </div>
             </div>
           </section>

@@ -26,6 +26,15 @@
     Other: "badge-other",
   };
 
+  const CATEGORY_CHART_COLORS = {
+    Food: "#d97706",
+    Travel: "#2563eb",
+    Shopping: "#7c3aed",
+    Bills: "#e11d48",
+    Entertainment: "#0d9488",
+    Other: "#64748b",
+  };
+
   const MONTH_NAMES = [
     "Jan",
     "Feb",
@@ -77,6 +86,14 @@
     recentExpensesList: document.getElementById("recent-expenses-list"),
     recentEmptyState: document.getElementById("recent-empty-state"),
     recentCaption: document.getElementById("recent-expenses-caption"),
+
+    // Category Pie Chart
+    categoryChartContent: document.getElementById("category-chart-content"),
+    categoryChartEmpty: document.getElementById("category-chart-empty"),
+    categoryChartSvg: document.getElementById("category-pie-chart"),
+    categoryChartLegend: document.getElementById("category-chart-legend"),
+    categoryChartTooltip: document.getElementById("pie-chart-tooltip"),
+    categoryChartCaption: document.getElementById("category-chart-caption"),
 
     // Add Expense Form
     addForm: document.getElementById("add-expense-form"),
@@ -422,6 +439,69 @@
     });
   }
 
+  function calculateCategoryBreakdown(expenses) {
+    const totalsByCategory = new Map();
+    let grandTotalPaise = 0;
+
+    for (const expense of expenses) {
+      const paise = Math.round(expense.amount * 100);
+      grandTotalPaise += paise;
+
+      const current = totalsByCategory.get(expense.category) || {
+        category: expense.category,
+        paise: 0,
+        count: 0,
+      };
+      current.paise += paise;
+      current.count += 1;
+      totalsByCategory.set(expense.category, current);
+    }
+
+    const breakdown = Array.from(totalsByCategory.values())
+      .map((entry) => ({
+        category: entry.category,
+        amount: entry.paise / 100,
+        paise: entry.paise,
+        count: entry.count,
+        percentage: grandTotalPaise > 0 ? (entry.paise / grandTotalPaise) * 100 : 0,
+        color: CATEGORY_CHART_COLORS[entry.category] || "#64748b",
+      }))
+      .sort((a, b) => b.paise - a.paise);
+
+    return {
+      grandTotalPaise,
+      grandTotalAmount: grandTotalPaise / 100,
+      breakdown,
+    };
+  }
+
+  function formatPercentage(value) {
+    if (value > 0 && value < 0.1) {
+      return "<0.1%";
+    }
+    return `${value.toFixed(1)}%`;
+  }
+
+  function polarToCartesian(cx, cy, radius, angleInDegrees) {
+    const angleInRadians = ((angleInDegrees - 90) * Math.PI) / 180;
+    return {
+      x: cx + radius * Math.cos(angleInRadians),
+      y: cy + radius * Math.sin(angleInRadians),
+    };
+  }
+
+  function describePieSlicePath(cx, cy, radius, startAngle, endAngle) {
+    const start = polarToCartesian(cx, cy, radius, endAngle);
+    const end = polarToCartesian(cx, cy, radius, startAngle);
+    const largeArcFlag = endAngle - startAngle > 180 ? "1" : "0";
+    return [
+      `M ${cx} ${cy}`,
+      `L ${end.x.toFixed(2)} ${end.y.toFixed(2)}`,
+      `A ${radius} ${radius} 0 ${largeArcFlag} 1 ${start.x.toFixed(2)} ${start.y.toFixed(2)}`,
+      "Z",
+    ].join(" ");
+  }
+
   function getFilteredExpenses(sortedExpenses) {
     const query = state.searchQuery.trim().toLowerCase();
     const category = state.categoryFilter;
@@ -664,8 +744,188 @@
     dom.tableBody.appendChild(fragment);
   }
 
+  function renderCategoryPieChart() {
+    const { breakdown, grandTotalAmount } = calculateCategoryBreakdown(
+      state.expenses
+    );
+
+    dom.categoryChartSvg.textContent = "";
+    dom.categoryChartLegend.textContent = "";
+    dom.categoryChartSvg.classList.remove("has-hover");
+    dom.categoryChartTooltip.classList.add("d-none");
+    dom.categoryChartTooltip.textContent = "";
+
+    if (breakdown.length === 0) {
+      dom.categoryChartContent.classList.add("d-none");
+      dom.categoryChartEmpty.classList.remove("d-none");
+      dom.categoryChartCaption.textContent = "Percentage share of total expenses";
+      return;
+    }
+
+    dom.categoryChartEmpty.classList.add("d-none");
+    dom.categoryChartContent.classList.remove("d-none");
+    dom.categoryChartCaption.textContent = `${breakdown.length} ${
+      breakdown.length === 1 ? "category" : "categories"
+    } · Total ${formatCurrencyINR(grandTotalAmount)}`;
+
+    const svgNS = "http://www.w3.org/2000/svg";
+    const cx = 120;
+    const cy = 120;
+    const radius = 104;
+    const slicesByCategory = new Map();
+    const legendBtnsByCategory = new Map();
+
+    const showTooltip = (entry) => {
+      dom.categoryChartSvg.classList.add("has-hover");
+      slicesByCategory.forEach((el, cat) => {
+        el.classList.toggle("is-active", cat === entry.category);
+      });
+      legendBtnsByCategory.forEach((btn, cat) => {
+        btn.classList.toggle("is-active", cat === entry.category);
+      });
+
+      dom.categoryChartTooltip.textContent = "";
+      const titleLine = document.createElement("div");
+      titleLine.className = "pie-chart-tooltip-title tabular-nums";
+      titleLine.textContent = `${entry.category} · ${formatPercentage(entry.percentage)}`;
+
+      const metaLine = document.createElement("div");
+      metaLine.className = "pie-chart-tooltip-meta tabular-nums";
+      metaLine.textContent = `${formatCurrencyINR(entry.amount)} · ${entry.count} ${
+        entry.count === 1 ? "entry" : "entries"
+      }`;
+
+      dom.categoryChartTooltip.append(titleLine, metaLine);
+      dom.categoryChartTooltip.classList.remove("d-none");
+    };
+
+    const clearTooltip = () => {
+      dom.categoryChartSvg.classList.remove("has-hover");
+      slicesByCategory.forEach((el) => el.classList.remove("is-active"));
+      legendBtnsByCategory.forEach((btn) => btn.classList.remove("is-active"));
+      dom.categoryChartTooltip.classList.add("d-none");
+    };
+
+    const openCategoryInLedger = (category) => {
+      state.searchQuery = "";
+      state.categoryFilter = category;
+      dom.searchInput.value = "";
+      dom.filterCategory.value = category;
+      renderAllExpensesTable();
+      switchView("all");
+    };
+
+    const bindInteractiveEvents = (element, entry, isSvgShape = false) => {
+      element.addEventListener("mouseenter", () => showTooltip(entry));
+      element.addEventListener("focus", () => showTooltip(entry));
+      element.addEventListener("mouseleave", clearTooltip);
+      element.addEventListener("blur", clearTooltip);
+      element.addEventListener("click", () => openCategoryInLedger(entry.category));
+      if (isSvgShape) {
+        element.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openCategoryInLedger(entry.category);
+          }
+        });
+      }
+    };
+
+    let currentAngle = 0;
+    const summaryLabelParts = [];
+
+    for (const entry of breakdown) {
+      const sliceAngle = (entry.percentage / 100) * 360;
+      const shapeTag = breakdown.length === 1 ? "circle" : "path";
+      const shape = document.createElementNS(svgNS, shapeTag);
+
+      if (breakdown.length === 1) {
+        shape.setAttribute("cx", String(cx));
+        shape.setAttribute("cy", String(cy));
+        shape.setAttribute("r", String(radius));
+      } else {
+        const endAngle = currentAngle + sliceAngle;
+        shape.setAttribute(
+          "d",
+          describePieSlicePath(cx, cy, radius, currentAngle, endAngle)
+        );
+        currentAngle = endAngle;
+      }
+
+      shape.setAttribute("fill", entry.color);
+      shape.setAttribute("class", "pie-slice");
+      shape.setAttribute("tabindex", "0");
+      shape.setAttribute("role", "button");
+      shape.setAttribute(
+        "aria-label",
+        `${entry.category}: ${formatCurrencyINR(entry.amount)}, ${formatPercentage(
+          entry.percentage
+        )}. Click to filter expenses.`
+      );
+
+      bindInteractiveEvents(shape, entry, true);
+      dom.categoryChartSvg.appendChild(shape);
+      slicesByCategory.set(entry.category, shape);
+
+      summaryLabelParts.push(
+        `${entry.category} ${formatPercentage(entry.percentage)}`
+      );
+
+      // Legend row
+      const li = document.createElement("li");
+      li.className = "chart-legend-item";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chart-legend-btn";
+      btn.setAttribute(
+        "aria-label",
+        `View ${entry.category} expenses (${formatCurrencyINR(entry.amount)}, ${formatPercentage(entry.percentage)})`
+      );
+
+      const left = document.createElement("span");
+      left.className = "chart-legend-left";
+
+      const swatch = document.createElement("span");
+      swatch.className = "chart-swatch";
+      swatch.style.backgroundColor = entry.color;
+      swatch.setAttribute("aria-hidden", "true");
+
+      const name = document.createElement("span");
+      name.className = "chart-legend-name text-truncate";
+      name.textContent = entry.category;
+
+      left.append(swatch, name);
+
+      const right = document.createElement("span");
+      right.className = "chart-legend-right tabular-nums";
+
+      const percent = document.createElement("span");
+      percent.className = "chart-legend-percent";
+      percent.textContent = formatPercentage(entry.percentage);
+
+      const amount = document.createElement("span");
+      amount.className = "chart-legend-amount";
+      amount.textContent = formatCurrencyINR(entry.amount);
+
+      right.append(percent, amount);
+      btn.append(left, right);
+
+      bindInteractiveEvents(btn, entry);
+      li.appendChild(btn);
+      dom.categoryChartLegend.appendChild(li);
+      legendBtnsByCategory.set(entry.category, btn);
+    }
+
+    dom.categoryChartSvg.setAttribute(
+      "aria-label",
+      `Spending by category pie chart: ${summaryLabelParts.join(", ")}`
+    );
+  }
+
   function renderAllViews() {
     renderDashboardSummary();
+    renderCategoryPieChart();
     renderRecentExpenses();
     renderAllExpensesTable();
   }
