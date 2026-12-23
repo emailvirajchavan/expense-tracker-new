@@ -1,0 +1,6 @@
+{
+  "name": "Mini Expense Tracker",
+  "description": "A clean, responsive personal expense tracker with Indian Rupee formatting, category filtering, and browser LocalStorage persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
