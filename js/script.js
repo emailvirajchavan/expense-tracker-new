@@ -65,6 +65,8 @@
     categoryFilter: "All",
     editingExpenseId: null,
     pendingDeleteId: null,
+    chatHistory: [],
+    isChatBusy: false,
   };
 
   // Cached DOM Elements
@@ -75,6 +77,7 @@
       dashboard: document.getElementById("section-dashboard"),
       add: document.getElementById("section-add"),
       all: document.getElementById("section-all"),
+      assistant: document.getElementById("section-assistant"),
     },
 
     // Dashboard
@@ -140,6 +143,15 @@
 
     // Toasts
     toastContainer: document.getElementById("toast-container"),
+
+    // AI Assistant Chat
+    chatMessages: document.getElementById("chat-messages"),
+    chatWelcome: document.getElementById("chat-welcome"),
+    chatForm: document.getElementById("chat-form"),
+    chatInput: document.getElementById("chat-input"),
+    chatSendBtn: document.getElementById("chat-send-btn"),
+    chatClearBtn: document.getElementById("chat-clear-btn"),
+    chatPromptButtons: document.querySelectorAll("[data-chat-prompt]"),
   };
 
   let editModalInstance = null;
@@ -1248,6 +1260,284 @@
     renderAllExpensesTable();
   }
 
+  /* ---------------- AI Assistant & Function-Calling Controller ---------------- */
+
+  const MAX_TOOL_ROUNDS = 5;
+
+  function appendInlineFormattedText(parent, text) {
+    // Safe DOM formatter for **bold** and `code` tokens without innerHTML
+    const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = tokenRegex.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        parent.appendChild(
+          document.createTextNode(text.slice(lastIndex, match.index))
+        );
+      }
+
+      const token = match[0];
+      if (token.startsWith("**") && token.endsWith("**")) {
+        const strong = document.createElement("strong");
+        strong.textContent = token.slice(2, -2);
+        parent.appendChild(strong);
+      } else if (token.startsWith("`") && token.endsWith("`")) {
+        const codeEl = document.createElement("code");
+        codeEl.textContent = token.slice(1, -1);
+        parent.appendChild(codeEl);
+      }
+      lastIndex = tokenRegex.lastIndex;
+    }
+
+    if (lastIndex < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(lastIndex)));
+    }
+  }
+
+  function appendSafeFormattedMessage(bubble, rawText) {
+    const lines = String(rawText || "").split(/\r?\n/);
+    let currentList = null;
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        currentList = null;
+        continue;
+      }
+
+      const bulletMatch = trimmed.match(/^[-*]\s+(.*)$/);
+      if (bulletMatch) {
+        if (!currentList) {
+          currentList = document.createElement("ul");
+          bubble.appendChild(currentList);
+        }
+        const li = document.createElement("li");
+        appendInlineFormattedText(li, bulletMatch[1]);
+        currentList.appendChild(li);
+      } else {
+        currentList = null;
+        const p = document.createElement("p");
+        p.className = "mb-2";
+        appendInlineFormattedText(p, trimmed);
+        bubble.appendChild(p);
+      }
+    }
+  }
+
+  function scrollChatToBottom() {
+    if (dom.chatMessages) {
+      dom.chatMessages.scrollTop = dom.chatMessages.scrollHeight;
+    }
+  }
+
+  function appendChatMessage(role, text, options = {}) {
+    if (dom.chatWelcome) {
+      dom.chatWelcome.classList.add("d-none");
+    }
+
+    const wrapper = document.createElement("div");
+    wrapper.className = `chat-msg chat-msg-${role}${
+      options.isError ? " chat-msg-error" : ""
+    }`;
+
+    const bubble = document.createElement("div");
+    bubble.className = "chat-bubble";
+
+    if (role === "assistant" && !options.isError) {
+      appendSafeFormattedMessage(bubble, text);
+    } else {
+      bubble.textContent = text;
+    }
+    wrapper.appendChild(bubble);
+
+    if (Array.isArray(options.toolsUsed) && options.toolsUsed.length > 0) {
+      const uniqueTools = Array.from(new Set(options.toolsUsed));
+      const toolsNote = document.createElement("p");
+      toolsNote.className = "chat-tools-note mb-0";
+      toolsNote.textContent = `Calculated from LocalStorage using: ${uniqueTools
+        .map((name) => `${name}()`)
+        .join(", ")}`;
+      wrapper.appendChild(toolsNote);
+    }
+
+    dom.chatMessages.appendChild(wrapper);
+    scrollChatToBottom();
+    return wrapper;
+  }
+
+  function createTypingIndicator() {
+    if (dom.chatWelcome) {
+      dom.chatWelcome.classList.add("d-none");
+    }
+    const wrapper = document.createElement("div");
+    wrapper.className = "chat-msg chat-msg-assistant";
+
+    const bubble = document.createElement("div");
+    bubble.className = "chat-bubble";
+
+    const row = document.createElement("span");
+    row.className = "chat-typing";
+
+    const label = document.createElement("span");
+    label.textContent = "Checking your expenses";
+
+    const dots = document.createElement("span");
+    dots.className = "d-inline-flex gap-1";
+    dots.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 3; i += 1) {
+      const dot = document.createElement("span");
+      dot.className = "chat-typing-dot";
+      dots.appendChild(dot);
+    }
+
+    row.append(label, dots);
+    bubble.appendChild(row);
+    wrapper.appendChild(bubble);
+    dom.chatMessages.appendChild(wrapper);
+    scrollChatToBottom();
+    return wrapper;
+  }
+
+  function setChatBusy(busy) {
+    state.isChatBusy = busy;
+    if (dom.chatInput) {
+      dom.chatInput.disabled = busy;
+    }
+    if (dom.chatSendBtn) {
+      dom.chatSendBtn.disabled = busy;
+    }
+    if (dom.chatClearBtn) {
+      dom.chatClearBtn.disabled = busy;
+    }
+  }
+
+  async function callChatEndpoint(payload) {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(
+        data && typeof data.error === "string"
+          ? data.error
+          : "Unable to communicate with the AI assistant."
+      );
+    }
+    return data;
+  }
+
+  async function sendChatMessage(rawMessage) {
+    const userMessage = typeof rawMessage === "string" ? rawMessage.trim() : "";
+    if (!userMessage || state.isChatBusy) {
+      return;
+    }
+
+    if (
+      !window.ExpenseTools ||
+      typeof window.ExpenseTools.executeExpenseTool !== "function"
+    ) {
+      appendChatMessage(
+        "assistant",
+        "Expense analytics tools are not available right now. Please refresh the page.",
+        { isError: true }
+      );
+      return;
+    }
+
+    appendChatMessage("user", userMessage);
+    dom.chatInput.value = "";
+    setChatBusy(true);
+
+    const typingNode = createTypingIndicator();
+    const executedTools = [];
+    const todayDate = getTodayDateString();
+
+    try {
+      let data = await callChatEndpoint({
+        message: userMessage,
+        history: state.chatHistory,
+        todayDate,
+      });
+
+      let round = 0;
+      while (data.status === "tool_calls" && round < MAX_TOOL_ROUNDS) {
+        round += 1;
+
+        const calls = Array.isArray(data.functionCalls)
+          ? data.functionCalls
+          : [];
+
+        const functionResults = calls.map((call) => {
+          const safeResult = window.ExpenseTools.executeExpenseTool(
+            call.name,
+            call.arguments
+          );
+          if (
+            window.ExpenseTools.ALLOWED_TOOL_NAMES.includes(call.name)
+          ) {
+            executedTools.push(call.name);
+          }
+          return {
+            call_id: call.id,
+            name: call.name,
+            result: JSON.stringify(safeResult),
+          };
+        });
+
+        data = await callChatEndpoint({
+          history: data.history,
+          functionResults,
+          todayDate,
+        });
+      }
+
+      typingNode.remove();
+
+      if (data.status === "completed") {
+        state.chatHistory = Array.isArray(data.history) ? data.history : [];
+        appendChatMessage("assistant", data.text, {
+          toolsUsed: executedTools,
+        });
+      } else {
+        appendChatMessage(
+          "assistant",
+          "Too many consecutive tool requests occurred. Please try a more specific question.",
+          { isError: true }
+        );
+      }
+    } catch (error) {
+      typingNode.remove();
+      appendChatMessage(
+        "assistant",
+        error && error.message
+          ? error.message
+          : "Unable to get a response from Gemini right now.",
+        { isError: true }
+      );
+    } finally {
+      setChatBusy(false);
+      if (dom.chatInput && state.activeView === "assistant") {
+        dom.chatInput.focus();
+      }
+    }
+  }
+
+  function clearChatConversation() {
+    if (state.isChatBusy) {
+      return;
+    }
+    state.chatHistory = [];
+    const items = dom.chatMessages.querySelectorAll(".chat-msg");
+    items.forEach((node) => node.remove());
+    if (dom.chatWelcome) {
+      dom.chatWelcome.classList.remove("d-none");
+    }
+  }
+
   /* ---------------- Event Binding ---------------- */
 
   function bindValidationClearListeners(fieldMap) {
@@ -1269,6 +1559,26 @@
         const targetView = trigger.dataset.navTarget;
         const shouldFocus = trigger.id === "nav-add-btn" || trigger.tagName === "BUTTON";
         switchView(targetView, { focusInput: shouldFocus });
+        if (targetView === "assistant" && dom.chatInput) {
+          setTimeout(() => dom.chatInput.focus(), 60);
+        }
+      });
+    });
+
+    // AI Assistant Chat
+    if (dom.chatForm) {
+      dom.chatForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        sendChatMessage(dom.chatInput.value);
+      });
+    }
+    if (dom.chatClearBtn) {
+      dom.chatClearBtn.addEventListener("click", clearChatConversation);
+    }
+    dom.chatPromptButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const promptText = btn.dataset.chatPrompt || "";
+        sendChatMessage(promptText);
       });
     });
 
