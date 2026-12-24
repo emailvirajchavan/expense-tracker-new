@@ -27,12 +27,12 @@
   };
 
   const CATEGORY_CHART_COLORS = {
-    Food: "#d97706",
-    Travel: "#2563eb",
-    Shopping: "#7c3aed",
-    Bills: "#e11d48",
-    Entertainment: "#0d9488",
-    Other: "#64748b",
+    Food: "#ea580c",
+    Travel: "#0284c7",
+    Shopping: "#9333ea",
+    Bills: "#db2777",
+    Entertainment: "#16a34a",
+    Other: "#475569",
   };
 
   const MONTH_NAMES = [
